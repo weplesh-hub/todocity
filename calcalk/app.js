@@ -680,58 +680,87 @@ function entryEditDialog(id) {
   const hasG = f.g && f.g > 0;
   const per = (v) => hasG ? (v / f.g * 100) : v;
   const r1 = (x) => Math.round(x * 10) / 10;
-  const step = hasG ? 10 : 50;
   const ov = qdOverlay(
     '<div class="qd-head">' +
       '<span class="qd-plate">' + icoWrap('utensils') + '</span>' +
       '<div class="qd-head-text">' +
         '<div class="qd-name">' + escapeHtml(f.name) + '</div>' +
-        '<div class="qd-macros">' + r1(per(f.kcal)) + (hasG ? ' ккал / 100 г' : ' ккал в порции') +
-          ' · Б ' + r1(per(f.p)) + ' · Ж ' + r1(per(f.f)) + ' · У ' + r1(per(f.c)) + '</div>' +
+        '<div class="qd-macros">' + r1(per(f.kcal)) + ' ккал / 100 г' +
+          ' · Б ' + r1(per(f.p)) + ' · Ж ' + r1(per(f.f)) + ' · У ' + r1(per(f.c)) +
+          (hasG ? '' : ' · вес не задан') + '</div>' +
       '</div>' +
     '</div>' +
-    '<div class="qd-sec">' + (hasG ? 'Вес, г' : 'Ккал в порции') + '</div>' +
+    '<div class="qd-sec">Вес порции, г</div>' +
     '<div class="qd-weight">' +
-      '<button type="button" class="qd-step" data-step="-' + step + '" aria-label="Меньше">−</button>' +
-      '<input id="edVal" type="number" min="1" step="1" value="' + (hasG ? f.g : Math.round(f.kcal)) + '" inputmode="numeric">' +
-      '<button type="button" class="qd-step" data-step="' + step + '" aria-label="Больше">+</button>' +
+      '<button type="button" class="qd-step" data-step="-10" aria-label="Меньше">−</button>' +
+      '<input id="edGrams" type="number" min="1" step="1" value="' + (hasG ? f.g : '') + '" placeholder="—" inputmode="numeric">' +
+      '<button type="button" class="qd-step" data-step="10" aria-label="Больше">+</button>' +
     '</div>' +
-    (hasG ? '<div class="qd-quick-g">' + ['50', '100', '150', '200', '250'].map((g) => '<button type="button" data-g="' + g + '">' + g + '</button>').join('') + '</div>' : '') +
+    '<div class="qd-quick-g">' + ['50', '100', '150', '200', '250'].map((g) => '<button type="button" data-g="' + g + '">' + g + '</button>').join('') + '</div>' +
+    (hasG ? '' :
+      '<div class="qd-sec" style="margin-top:12px">Ккал / 100 г</div>' +
+      '<div class="qd-weight">' +
+        '<button type="button" class="qd-step" data-step="-10" aria-label="Меньше">−</button>' +
+        '<input id="edKcal" type="number" min="1" step="1" value="' + Math.round(f.kcal) + '" inputmode="numeric">' +
+        '<button type="button" class="qd-step" data-step="10" aria-label="Больше">+</button>' +
+      '</div>') +
     '<button class="btn primary qd-add" data-act="save">Сохранить</button>' +
     '<button type="button" class="qd-cancel" data-act="cancel">Отмена</button>');
-  const input = ov.querySelector('#edVal');
+  const gIn = ov.querySelector('#edGrams');
+  const kIn = ov.querySelector('#edKcal');
   ov.querySelectorAll('.qd-step').forEach((b) => b.addEventListener('click', () => {
-    const v = Math.max(1, Math.round((+input.value || 0) + (+b.dataset.step)));
-    input.value = v; input.focus();
+    const inp = b.parentElement.querySelector('input');
+    const v = Math.max(1, Math.round((+inp.value || 0) + (+b.dataset.step)));
+    inp.value = v; inp.focus();
   }));
   ov.querySelectorAll('.qd-quick-g button').forEach((b) => b.addEventListener('click', () => {
-    input.value = b.dataset.g; input.focus();
+    gIn.value = b.dataset.g; gIn.focus();
   }));
-  input.focus(); input.select();
+  (hasG ? gIn : kIn).focus();
+  if (hasG) gIn.select();
   const save = () => {
-    const v = Math.round(+input.value);
-    if (!v || v <= 0) { input.focus(); return; }
+    const g = Math.round(+(gIn && gIn.value));
+    const hasGrams = isFinite(g) && g >= 1;
     if (hasG) {
-      const k = v / 100;
+      // порция у записи с весом: пересчёт от значений на 100 г
+      if (!hasGrams) { gIn.focus(); return; }
+      const k = g / 100;
       f.kcal = Math.round(f.kcal / f.g * 100 * k * 10) / 10;
       f.p = +(f.p / f.g * 100 * k).toFixed(1);
       f.f = +(f.f / f.g * 100 * k).toFixed(1);
       f.c = +(f.c / f.g * 100 * k).toFixed(1);
-      f.g = v;
-    } else {
-      const kk = f.kcal ? v / f.kcal : 1;
-      f.kcal = v;
-      f.p = +((f.p || 0) * kk).toFixed(1);
-      f.f = +((f.f || 0) * kk).toFixed(1);
-      f.c = +((f.c || 0) * kk).toFixed(1);
+      f.g = g;
+      saveState(); renderDiary(); ov.remove();
+      toast('Обновлено: ' + f.name + ' · ' + g + ' г · ' + Math.round(f.kcal) + ' ккал');
+      return;
     }
-    saveState(); renderDiary(); ov.remove();
-    toast('Обновлено: ' + f.name + (hasG ? ' · ' + v + ' г' : '') + ' · ' + Math.round(f.kcal) + ' ккал');
+    // запись без веса: ккал/100 г + (необязательный) вес порции
+    const k100 = Math.round(+(kIn && kIn.value));
+    if (!(k100 > 0)) { kIn.focus(); return; }
+    const scale = f.kcal ? k100 / f.kcal : 1; // во сколько раз поправили ккал/100 г
+    f.p = +((f.p || 0) * scale).toFixed(1);
+    f.f = +((f.f || 0) * scale).toFixed(1);
+    f.c = +((f.c || 0) * scale).toFixed(1);
+    if (hasGrams) {
+      const kk = k100 * g / 100; // итог порции из поправленной базы на 100 г
+      f.kcal = Math.round(kk * 10) / 10;
+      const gk = g / 100;
+      f.p = +(f.p * gk).toFixed(1);
+      f.f = +(f.f * gk).toFixed(1);
+      f.c = +(f.c * gk).toFixed(1);
+      f.g = g;
+      saveState(); renderDiary(); ov.remove();
+      toast('Обновлено: ' + f.name + ' · ' + g + ' г · ' + Math.round(f.kcal) + ' ккал');
+    } else {
+      f.kcal = k100;
+      saveState(); renderDiary(); ov.remove();
+      toast('Обновлено: ' + f.name + ' · ' + k100 + ' ккал / 100 г');
+    }
   };
-  input.addEventListener('keydown', (e) => {
+  [gIn, kIn].forEach((inp) => inp && inp.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); save(); }
     if (e.key === 'Escape') { e.preventDefault(); ov.remove(); }
-  });
+  }));
   ov.addEventListener('click', (e) => {
     if (e.target === ov) { ov.remove(); return; }
     const act = e.target.closest('[data-act]');
@@ -1074,10 +1103,10 @@ function dbEditDialog(idx) {
     '<h3 class="card-title">' + (cur ? '✏️ ' + escapeHtml(cur.name) : '➕ Новый продукт') + '</h3>' +
     '<div class="food-grid">' +
       '<label class="span2">Название<input id="dbeName" type="text" maxlength="40" value="' + (cur ? escapeHtml(cur.name) : '') + '"></label>' +
-      num('dbeKcal', 'Ккал', cur ? cur.kcal : '', '1') +
-      num('dbeP', 'Белки', cur ? cur.p : '', '0.1') +
-      num('dbeF', 'Жиры', cur ? cur.f : '', '0.1') +
-      num('dbeC', 'Углеводы', cur ? cur.c : '', '0.1') +
+      num('dbeKcal', 'Ккал / 100 г', cur ? cur.kcal : '', '1') +
+      num('dbeP', 'Белки / 100 г', cur ? cur.p : '', '0.1') +
+      num('dbeF', 'Жиры / 100 г', cur ? cur.f : '', '0.1') +
+      num('dbeC', 'Углеводы / 100 г', cur ? cur.c : '', '0.1') +
     '</div>' +
     '<div class="btn-row" style="margin-top:12px">' +
       (cur && !isCustom && state.settings.dbOver[origName] ? '<button class="btn" data-act="reset">Сбросить правку</button>' : '') +
