@@ -1232,9 +1232,12 @@ function renderTasks() {
       });
     }
   } else {
-    // корень — дела без папки; папки текущего списка рендерятся после основного списка
+    // корень — дела без папки; папки текущего списка рендерятся после основного списка.
+    // Дело в «чужой» папке (созданной в другом списке) здесь показывается в корне —
+    // иначе оно исчезало бы из всех списков, кроме списка своей папки,
+    // а счётчики (Просрочено и др.) его продолжали считать.
     const scopeFolders = state.folders.filter(f => f.listId === state.activeGroupId);
-    const rootTasks = tasks.filter(t => !t.folderId);
+    const rootTasks = tasks.filter(t => !t.folderId || !scopeFolders.some(f => f.id === t.folderId));
     const rootDeal = rootTasks.find(t => t.id === state.dealOfDayId && !t.done);
     const rootActiveCount = rootTasks.filter(t => !t.done && t.id !== state.dealOfDayId).length;
     const foldersHTML = scopeFolders.map(f => folderHTML(f, tasks)).join('');
